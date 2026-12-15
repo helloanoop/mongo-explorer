@@ -4,4 +4,5 @@ export { ExplorerError, unavailable } from './errors.js';
 export { type CollectionSummary, ExplorerService, type ExplorerSettings, type StorageStats } from './explorer.service.js';
 export { createExplorerHandler, type ExplorerGuard, type ExplorerRequest, type HandlerDeps } from './http-handler.js';
 export type { BsonLike } from './query.js';
+export type { Reference } from './references.js';
 export { normalizeRedactFields } from './redact.js';

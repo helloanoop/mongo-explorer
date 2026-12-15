@@ -72,6 +72,12 @@ Open **Storage** in the sidebar or select a size on the collection list. Sort co
 
 Totals include allocated data space and indexes for visible collections with available MongoDB `$collStats` results. Uncompressed document size is shown separately. Views have no storage of their own. Collections with unavailable statistics are listed separately and excluded from totals.
 
+## Following references
+
+MongoDB keeps no foreign keys, but documents still point at one another: an order holds a customer's `_id`, a line item a product's. Mongo Explorer finds these links by sampling, with no configuration: when it sees a field whose ObjectIds turn up as the `_id` of another collection, it marks the field as a reference.
+
+Open a document and any reference field becomes a link. Follow it and the document it names opens in the same panel, with a trail back to where you started, so you can walk the data the way it is actually connected. It stays read-only: the inference is a capped sample and `_id` lookups, nothing more. Redacted fields are never followed, and a reference is only ever offered to a collection you can already browse.
+
 ## Development
 
 The packages are not published to npm yet, so for now both ways run from this repository.

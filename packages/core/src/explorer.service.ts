@@ -3,6 +3,7 @@ import { badRequest, isTimeoutError, notFound } from './errors.js';
 import { DEFAULT_PAGE_SIZE } from './defaults.js';
 import { type BsonLike, parseFilter, parsePage, parseSort } from './query.js';
 import { redactDocument } from './redact.js';
+import { inferReferences, type Reference } from './references.js';
 
 export interface ExplorerSettings {
   includeCollections: ReadonlyArray<string | RegExp>;
@@ -47,6 +48,9 @@ function matches(matcher: string | RegExp, name: string): boolean {
  * Everything the explorer does against MongoDB, all of it read-only.
  */
 export class ExplorerService {
+  /** Inferred references per collection; the inference is the same for the life of the connection. */
+  private readonly referenceCache = new Map<string, Promise<{ references: Reference[] }>>();
+
   constructor(
     private readonly database: DatabaseResolver,
     private readonly settings: ExplorerSettings,
@@ -183,6 +187,37 @@ export class ExplorerService {
       stats,
       indexes: indexes.map((index) => bson.EJSON.serialize(index, { relaxed: true })),
     };
+  }
+
+  /**
+   * The references out of a collection, inferred from its data and cached.
+   * Only visible collections are offered as targets, so a reference never
+   * points at a hidden one.
+   */
+  async references(name: string): Promise<{ references: Reference[] }> {
+    this.assertVisible(name);
+    const cached = this.referenceCache.get(name);
+    if (cached) return cached;
+
+    const { db } = await this.database();
+    const visible = await this.visibleCollections(db);
+    // Only real collections are inferred and cached; otherwise a flood of unknown
+    // names, each visible by default, would fill the cache without bound.
+    if (!visible.some((collection) => collection.name === name)) throw notFound(`Collection "${name}" does not exist.`);
+    // Another request may have populated the cache while this one was listing.
+    const existing = this.referenceCache.get(name);
+    if (existing) return existing;
+
+    const targets = visible.filter(({ type }) => type !== 'view').map((collection) => collection.name);
+    const pending = inferReferences(db, name, targets, this.settings.redactPaths, this.settings.queryTimeoutMs)
+      .then((references) => ({ references }))
+      .catch((err) => {
+        // A transient failure should not poison the cache; let the next request retry.
+        this.referenceCache.delete(name);
+        throw err;
+      });
+    this.referenceCache.set(name, pending);
+    return pending;
   }
 
   private isVisible(name: string): boolean {

@@ -104,6 +104,7 @@ export function createExplorerHandler(deps: HandlerDeps) {
       }
       if (action === 'document') return service.getDocument(name, query.get('id'));
       if (action === 'info') return service.collectionInfo(name);
+      if (action === 'references') return service.references(name);
     }
     throw notFound('Unknown API route.');
   };

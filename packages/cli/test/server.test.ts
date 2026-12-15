@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { distPath } from '@mongo-explorer/ui';
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type CliOptions, UsageError } from '../src/args.js';
@@ -134,6 +134,64 @@ describe('startExplorer', () => {
 
   it('refuses to redact _id', async () => {
     await expect(start({ redactFields: ['_id'] })).rejects.toBeInstanceOf(UsageError);
+  });
+});
+
+describe('reference inference', () => {
+  // A separate database, so the collection lists the other tests assert on do not change.
+  beforeAll(async () => {
+    const client = await MongoClient.connect(baseUri);
+    const db = client.db('refs');
+    const people = await db.collection('people').insertMany([{ name: 'Ada' }, { name: 'Bruno' }, { name: 'Chidi' }]);
+    const products = await db.collection('products').insertMany([{ sku: 'A' }, { sku: 'B' }]);
+    const peopleIds = Object.values(people.insertedIds);
+    const productIds = Object.values(products.insertedIds);
+    await db.collection('orders').insertMany(
+      Array.from({ length: 12 }, (_, i) => ({
+        number: `ORD-${i}`,
+        // Named nothing like "people", so it can only be found by probing the collections.
+        buyer: peopleIds[i % peopleIds.length],
+        items: [{ product: productIds[i % productIds.length], quantity: 1 }],
+        // An ObjectId that resolves in no collection: not a reference.
+        note: new ObjectId(),
+      })),
+    );
+    await client.close();
+  });
+
+  const refsOf = async (overrides: Partial<CliOptions> = {}) => {
+    const explorer = await start({ uri: `${baseUri}refs`, database: 'refs', ...overrides });
+    const { body } = await getJson(`${explorer.url}/api/collections/orders/references`);
+    return Object.fromEntries(body.references.map((reference: any) => [reference.field, reference])) as Record<string, any>;
+  };
+
+  it('infers references by name and, failing that, by probing collections', async () => {
+    const byField = await refsOf();
+    expect(byField['items.product']).toMatchObject({ collection: 'products', array: false, confidence: 1 });
+    expect(byField['buyer']).toMatchObject({ collection: 'people', confidence: 1 });
+    // A document's own _id is not a reference, and an ObjectId that resolves nowhere is not one either.
+    expect(byField['_id']).toBeUndefined();
+    expect(byField['note']).toBeUndefined();
+  });
+
+  it('never points a reference at a hidden collection', async () => {
+    const byField = await refsOf({ excludeCollections: ['products'] });
+    expect(byField['items.product']).toBeUndefined();
+    expect(byField['buyer']).toMatchObject({ collection: 'people' });
+    // The hidden collection cannot be browsed for references at all.
+    expect((await getJson(`${(await start({ uri: `${baseUri}refs`, database: 'refs', excludeCollections: ['products'] })).url}/api/collections/products/references`)).status).toBe(404);
+  });
+
+  it('does not probe a redacted field', async () => {
+    const byField = await refsOf({ redactFields: ['buyer'] });
+    expect(byField['buyer']).toBeUndefined();
+    expect(byField['items.product']).toMatchObject({ collection: 'products' });
+  });
+
+  it('404s for a collection that does not exist, so the cache cannot be flooded', async () => {
+    const explorer = await start({ uri: `${baseUri}refs`, database: 'refs' });
+    // The name is visible by the default rules but is not a real collection.
+    expect((await getJson(`${explorer.url}/api/collections/ghost/references`)).status).toBe(404);
   });
 });
 

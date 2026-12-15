@@ -1030,6 +1030,41 @@ th[aria-sort] .column-button {
   white-space: nowrap;
 }
 
+/* The trail of collections walked to reach the open document. */
+.drawer-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.drawer-trail-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.drawer-trail-link:hover {
+  text-decoration: underline;
+}
+
+.drawer-trail-current {
+  color: var(--muted);
+}
+
+.drawer-trail-sep {
+  color: var(--muted);
+}
+
 .drawer-actions {
   display: flex;
   gap: 4px;
@@ -1181,6 +1216,26 @@ th[aria-sort] .column-button {
 
 .tree-value .link-button {
   margin-left: 8px;
+}
+
+/* A reference field: an ObjectId that opens the document it points at. */
+.tree-ref {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tree-ref:hover .tree-ref-id {
+  text-decoration: underline;
+}
+
+.tree-ref-target {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 10.5px;
 }
 
 /* Collection statistics */

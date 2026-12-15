@@ -1,9 +1,30 @@
 import { useState } from 'react';
+import type { Reference } from '../lib/api';
 import { describe, type Json, preview } from '../lib/ejson';
 import { Icon } from './Icon';
 
 const LONG_TEXT = 600;
 const MANY_ENTRIES = 100;
+
+/** Opens the document a reference points at: the target collection and the `_id` as Extended JSON text. */
+export type FollowReference = (collection: string, idText: string) => void;
+/** Inferred references of a document, keyed by field path (`items.product`). */
+export type ReferenceMap = ReadonlyMap<string, Reference>;
+
+/** An ObjectId known to point at another collection, drawn as a link to the document it names. */
+function ReferenceValue({ value, reference, onFollow }: { value: Json; reference: Reference; onFollow: FollowReference }) {
+  return (
+    <button
+      type="button"
+      className="tree-ref"
+      title={`Open the matching document in ${reference.collection} · ${Math.round(reference.confidence * 100)}% of sampled values resolve`}
+      onClick={() => onFollow(reference.collection, JSON.stringify(value))}
+    >
+      <span className="value value-objectId tree-ref-id">{describe(value).text}</span>
+      <span className="tree-ref-target">→ {reference.collection}</span>
+    </button>
+  );
+}
 
 /** A scalar as it reads in a document: colored by type, tagged where the text alone is ambiguous. */
 export function Value({ value }: { value: Json }) {
@@ -47,9 +68,13 @@ interface NodeProps {
   value: Json;
   depth: number;
   expandDepth: number;
+  /** Path to this value with array indexes collapsed, so it matches an inferred reference. */
+  path: string;
+  references?: ReferenceMap;
+  onFollow?: FollowReference;
 }
 
-function TreeNode({ label, inArray, value, depth, expandDepth }: NodeProps) {
+function TreeNode({ label, inArray, value, depth, expandDepth, path, references, onFollow }: NodeProps) {
   const described = describe(value);
   const isContainer = described.kind === 'array' || described.kind === 'object';
   const [open, setOpen] = useState(depth < expandDepth);
@@ -63,12 +88,17 @@ function TreeNode({ label, inArray, value, depth, expandDepth }: NodeProps) {
   );
 
   if (!isContainer) {
+    const reference = references?.get(path);
     return (
       <div className="tree-row">
         <span className="tree-toggle-spacer" />
         {labelNode}
         <span className="tree-value">
-          <Value value={value} />
+          {reference && onFollow && described.kind === 'objectId' ? (
+            <ReferenceValue value={value} reference={reference} onFollow={onFollow} />
+          ) : (
+            <Value value={value} />
+          )}
         </span>
       </div>
     );
@@ -100,7 +130,18 @@ function TreeNode({ label, inArray, value, depth, expandDepth }: NodeProps) {
       {open && (
         <div className="tree-children">
           {visible.map(([key, item]) => (
-            <TreeNode key={key} label={key} inArray={isArray} value={item} depth={depth + 1} expandDepth={expandDepth} />
+            <TreeNode
+              key={key}
+              label={key}
+              inArray={isArray}
+              value={item}
+              depth={depth + 1}
+              expandDepth={expandDepth}
+              // Array items keep their parent's path; object fields extend it.
+              path={isArray ? path : path ? `${path}.${key}` : key}
+              references={references}
+              onFollow={onFollow}
+            />
           ))}
           {visible.length < entries.length && (
             <button type="button" className="link-button tree-more" onClick={() => setShowAll(true)}>
@@ -113,16 +154,24 @@ function TreeNode({ label, inArray, value, depth, expandDepth }: NodeProps) {
   );
 }
 
+interface JsonTreeProps {
+  value: Json;
+  expandDepth?: number;
+  /** Inferred references, keyed by field path; when given, matching ObjectIds become links. */
+  references?: ReferenceMap;
+  onFollow?: FollowReference;
+}
+
 /**
  * A document as a collapsible tree. The fields of the root are always shown;
  * nested objects and arrays start expanded down to `expandDepth`.
  */
-export function JsonTree({ value, expandDepth = 1 }: { value: Json; expandDepth?: number }) {
+export function JsonTree({ value, expandDepth = 1, references, onFollow }: JsonTreeProps) {
   const described = describe(value);
   if (described.kind !== 'object' && described.kind !== 'array') {
     return (
       <div className="tree">
-        <TreeNode label={null} inArray={false} value={value} depth={0} expandDepth={expandDepth} />
+        <TreeNode label={null} inArray={false} value={value} depth={0} expandDepth={expandDepth} path="" />
       </div>
     );
   }
@@ -133,7 +182,17 @@ export function JsonTree({ value, expandDepth = 1 }: { value: Json; expandDepth?
   return (
     <div className="tree">
       {entries.map(([key, item]) => (
-        <TreeNode key={key} label={key} inArray={isArray} value={item} depth={1} expandDepth={expandDepth + 1} />
+        <TreeNode
+          key={key}
+          label={key}
+          inArray={isArray}
+          value={item}
+          depth={1}
+          expandDepth={expandDepth + 1}
+          path={isArray ? '' : key}
+          references={references}
+          onFollow={onFollow}
+        />
       ))}
     </div>
   );

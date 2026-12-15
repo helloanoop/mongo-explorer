@@ -51,6 +51,16 @@ export interface CollectionInfo {
   indexes: IndexInfo[];
 }
 
+/** An inferred link from a field to the collection its ObjectIds resolve in. */
+export interface Reference {
+  /** Dot path of the field, array indexes collapsed: `items.product`. */
+  field: string;
+  collection: string;
+  /** Share of sampled values that resolve, 0 to 1. */
+  confidence: number;
+  array: boolean;
+}
+
 export interface DocumentsQuery {
   /** Extended JSON text. */
   filter?: string;
@@ -119,4 +129,7 @@ export const api = {
     get<{ document: JsonObject }>(collectionPath(collection, 'document'), { id }, signal),
 
   info: (collection: string, signal?: AbortSignal) => get<CollectionInfo>(collectionPath(collection, 'info'), {}, signal),
+
+  references: (collection: string, signal?: AbortSignal) =>
+    get<{ references: Reference[] }>(collectionPath(collection, 'references'), {}, signal),
 };
